@@ -27,7 +27,9 @@ class BackendConfig:
     # DirectX 12 GPU on Windows (DirectML: NVIDIA, AMD, Intel) or the CPU - the product path
     backend: str = "torch"
     onnx_dir: str = ""  # folder written by tools/export_onnx.py (checked against its manifest.json at start)
-    allow_cpu: bool = False  # tests, and a recorded video on a card too weak for live (app/video.py); live never: without a GPU the onnx backend refuses to start instead of crawling
+    # tests, and a recorded video on a card too weak for live (app/video.py). Live never: without a GPU the
+    # onnx backend refuses to start instead of crawling
+    allow_cpu: bool = False
     eye_fp16: bool = False  # onnx: the eye in fp16 (eye16.onnx: half the memory, faster on most GPUs); run 56 checks it
     # onnx on NVIDIA: TensorRT in front of CUDA, the NVIDIA product path (run 57, RTX 3090: 74 ms per decision
     # against 168 on CUDA fp32). One engine per model is built for this card, driver and TensorRT (minutes) by

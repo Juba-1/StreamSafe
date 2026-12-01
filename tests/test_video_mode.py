@@ -134,5 +134,6 @@ def test_a_weak_card_runs_the_video_on_the_processor(tmp_path, monkeypatch):
     job = video.VideoJob()
     job.start(clip, lambda part, step: ["run", "--video-step", str(step)], {}, weak=True)
     job.wait(5)
-    assert seen["cmd"][-1] == str(video.STEP_WEAK) and seen["env"]["STREAMSAFE_EP"] == "cpu" and seen["env"]["ALLOW_CPU"] == "1" and seen["env"]["TRT"] == "0"
+    assert seen["cmd"][-1] == str(video.STEP_WEAK)
+    assert (seen["env"]["STREAMSAFE_EP"], seen["env"]["ALLOW_CPU"], seen["env"]["TRT"]) == ("cpu", "1", "0")
     assert seen["priority"] is False, "a long job never runs above normal priority"
