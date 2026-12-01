@@ -202,3 +202,13 @@ button.busy::after { content: ""; position: absolute; inset: 0; margin: auto; wi
 .offline { position: fixed; inset: 0; z-index: 60; background: rgba(11, 7, 24, .82); display: grid; place-items: center; text-align: center; padding: 30px; font-size: 16px; }
 .report-text { margin: 0; max-height: 220px; overflow: auto; white-space: pre-wrap; font: 12px/1.6 Consolas, "Courier New", monospace; color: var(--soft); background: rgba(8, 5, 18, .6); border-radius: 10px; padding: 10px 12px; direction: ltr; text-align: left; }
 #plan-result { margin-top: 10px; }
+
+/* video: protect a recorded video */
+.vid-form, .vid-job { max-width: 640px; margin-bottom: 14px; }
+.vid-pick { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; min-width: 0; }
+.vid-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vid-job .bar { height: 10px; margin: 6px 0 10px; }
+.vid-pct { font-variant-numeric: tabular-nums; font-weight: 600; }
+.vid-job .explain { white-space: pre-line; overflow-wrap: anywhere; }
+.explain.ok { color: var(--ok-ink); }
+.explain.bad { color: var(--bad); }

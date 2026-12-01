@@ -149,9 +149,9 @@ def run(
     mode = cfg.runtime.mode
     if mode == "realtime":
         return _run_realtime(cfg, source, sink, factory, translate_factory, workers)
-    if mode == "offline":
+    if mode in ("offline", "video"):
         return _run_offline(cfg, source, sink, factory)
-    raise ValueError(f"unknown mode: {mode!r} (realtime | offline)")
+    raise ValueError(f"unknown mode: {mode!r} (realtime | offline | video)")
 
 
 def _output_scale(source: FrameSource) -> float:
@@ -163,8 +163,15 @@ def _to_analysis(frame: np.ndarray) -> np.ndarray:
 
 
 # --------------------------------------------------------------------------------------- offline
+PROGRESS_EVERY_S = 1.0  # video mode: how often the window hears how far it got
+
+
 def _run_offline(cfg: Config, source: FrameSource, sink: FrameSink | None, factory: AnalyzerFactory) -> dict[str, Any]:
+    """Every frame in order, no clock. ``offline``: the quality benchmark (picture only). ``video``: a recorded
+    video protected for the user - the same, plus its sound (fail closed as live: none while the picture is
+    covered whole) and ``video_progress`` status lines."""
     rt = cfg.runtime
+    video = rt.mode == "video"
     analyzer = factory(cfg, _output_scale(source))
     analyzer.warmup()
     gate = OutputGate(cfg.render, source.size, keep_log=bool(cfg.output.diag_out), scene=cfg.scene, fps=rt.fps, brand=cfg.brand)
@@ -175,32 +182,56 @@ def _run_offline(cfg: Config, source: FrameSource, sink: FrameSink | None, facto
     horizon = cfg.render.max_gap + rt.step_every
     if cfg.render.lookahead:  # frames also wait like the realtime delay, so look-ahead can reach them
         horizon = max(horizon, cfg.render.lookahead_frames + rt.step_every)
+    sound_of = getattr(source, "audio_chunk", None) if video and takes_audio(sink) else None
+    if sound_of is not None and hasattr(source, "audio_keep"):
+        source.audio_keep(horizon / rt.fps + 2.0)  # sound is kept as long as its frame waits
+    total = int(getattr(source, "expected_frames", 0) or 0)
+    started = last_said = time.monotonic()
 
-    def emit(v: int, frame: np.ndarray) -> None:
+    def emit(v: int, item: tuple[np.ndarray, int]) -> None:
         nonlocal emitted
+        frame, number = item
         out = gate.render(v, frame)
         if sink is not None:
-            sink.write(out)
+            if sound_of is None:
+                sink.write(out)
+            else:
+                shown = not gate.muted and out is not gate.slate and out is not gate.card
+                sink.write(out, sound_of(number) if shown else None)  # type: ignore[call-arg]
         emitted += 1
 
+    def progress(final: bool = False) -> None:
+        nonlocal last_said
+        now = time.monotonic()
+        if not video or (not final and now - last_said < PROGRESS_EVERY_S):
+            return
+        last_said = now
+        rate = emitted / max(now - started, 1e-6)
+        done = max(total, emitted) if final else emitted
+        link.status("video_progress", done=done, total=max(total, emitted), fps=round(rate, 1))
+
+    if video:
+        link.status("video_started", total=total, fps=rt.fps, step=rt.step_every)
     for fid, frame in enumerate(source.frames()):
         cut = cuts(frame)
         gate.mark_cut(fid, cut)
         cut_since_last |= cut
-        pending[fid] = frame
+        pending[fid] = (frame, getattr(source, "frame_index", fid))
         if fid % rt.step_every == 0:
             gate.add_decision(analyzer(fid, frame, cut_since_last, now=fid / rt.fps))
             cut_since_last = False
         while pending and next(iter(pending)) <= fid - horizon:
             emit(*pending.popitem(last=False))
             gate.forget_before(emitted - KEEP_DECISIONS)
+        progress()
     while pending:
         emit(*pending.popitem(last=False))
     gate.finish()
+    progress(final=True)
 
     n_dec = len(analyzer.stats.get("ms_total", []))
     device_stats(analyzer.stats)
-    extra = dict(mode="offline", **device_summary(analyzer.stats))
+    extra = dict(mode=rt.mode, **device_summary(analyzer.stats))
     report = summarize(gate.stats, analyzer.stats, emitted, n_dec, rt.fps, extra)
     write_outputs(report, cfg.output.stats_out, cfg.output.diag_out, analyzer.diag, gate.log)
     return report

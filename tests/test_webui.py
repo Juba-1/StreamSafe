@@ -68,3 +68,27 @@ def test_logo_upload_is_pro_only(web):
     with urllib.request.urlopen(req, timeout=5) as r:
         assert json.loads(r.read())["ok"] is False  # free plan: refused
     assert json.loads(call(base, "/api/state"))["brand"] == {"pro": False, "set": False}
+
+
+def test_video_page_pick_and_start(web, tmp_path, monkeypatch):
+    """Video mode through the window: pick (the system dialog), what blocks a start, and that a start reaches
+    the controller with the strength picked on the page."""
+    app, base = web
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"x")
+    monkeypatch.setattr(web_server, "pick_video_file", lambda title: str(clip))
+    s = json.loads(call(base, "/api/state"))["video"]
+    assert s["phase"] == "idle" and s["file"] == ""
+    out = json.loads(call(base, "/api/video_pick", {}))
+    assert out["path"] == str(clip) and json.loads(call(base, "/api/state"))["video"]["file"] == str(clip)
+    started = {}
+    monkeypatch.setattr(app.ctrl, "start_video", lambda path, k: started.update(path=path, k=k))
+    assert json.loads(call(base, "/api/video_start", {"k": 2.4}))["ok"] is True
+    assert started == {"path": str(clip), "k": 2.4}
+
+    def blocked(path, k):
+        raise RuntimeError("why_models")
+
+    monkeypatch.setattr(app.ctrl, "start_video", blocked)
+    out = json.loads(call(base, "/api/video_start", {"k": 1.3}))
+    assert out["ok"] is False and out["why"]

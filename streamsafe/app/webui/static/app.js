@@ -3,7 +3,16 @@
 
 const W = {
   ar: {
-    nav_live: "البث", nav_setup: "الإعداد", nav_pictures: "تغطية دائمة",
+    nav_live: "البث", nav_setup: "الإعداد", nav_pictures: "تغطية دائمة", nav_video: "فيديو",
+    video_title: "احمِ فيديو مسجّل",
+    video_sub: "اختر فيديو من جهازك، وتطلع منه نسخة محمية جنبه بنفس المجلد. بدون استعجال البث: يفحص كل لقطة، ويغطي الشخص من أول ما يظهر.",
+    video_pick: "اختر فيديو", video_none: "ما اخترت فيديو", video_start: "ابدأ الحماية",
+    video_card_ok: "كرت الشاشة يكفي: يفحص كل لقطة.",
+    video_card_weak: "كرتك ما يكفي للبث، فالحماية تشتغل على المعالج: أبطأ، لكن تشتغل وما يعلق الجهاز.",
+    video_loading: "يجهز الحماية…", video_working: "يحمي الفيديو…", video_left: "باقي تقريباً {t}", video_counting: "يحسب الوقت الباقي…",
+    video_done: "خلصت ✓ النسخة المحمية جنب الفيديو الأصلي:", video_failed: "ما كملت الحماية: {why}", video_cancelled: "انلغت. ما انحفظ شي.",
+    video_open: "افتح الفيديو", video_folder: "افتح المجلد", video_busy_live: "وقّف البث أول، وبعدها احمِ الفيديو.",
+    t_min: "{m} دقيقة", t_hour: "{h} ساعة و{m} دقيقة", t_sec: "أقل من دقيقة",
     pics_title: "صور تتغطى دائمًا", pics_sub: "لكل لعبة: أي صورة تطلع بنفس المكان (الخريطة، الجوال، قائمة) تتغطى أول ما تظهر.",
     pic_new: "أضف صورة", pic_game: "اللعبة", pic_name: "اسم الصورة (مثل: الخريطة)", pic_full: "غطِّ الشاشة كاملة لما تطلع",
     pic_full_sub: "بدل ما نغطي مكانها بس", pic_save: "احفظ", pic_retake: "صورة جديدة",
@@ -54,7 +63,16 @@ const W = {
     report_title: "تقرير آخر جلسة", report_open: "افتح التقرير", report_copy: "انسخ", report_hide: "إخفاء", copied: "انسخ ✓", days_left: "باقي {n} يوم على النسخة التجريبية",
   },
   en: {
-    nav_live: "Live", nav_setup: "Setup", nav_pictures: "Always cover",
+    nav_live: "Live", nav_setup: "Setup", nav_pictures: "Always cover", nav_video: "Video",
+    video_title: "Protect a recorded video",
+    video_sub: "Pick a video on this PC; a protected copy is saved next to it. No live rush: every frame is checked, and a person is covered from the moment they appear.",
+    video_pick: "Pick a video", video_none: "No video picked", video_start: "Start protecting",
+    video_card_ok: "Your graphics card is enough: every frame is checked.",
+    video_card_weak: "Your card is too weak for live, so the processor does the work: slower, but it works and the PC stays responsive.",
+    video_loading: "Getting the protection ready…", video_working: "Protecting the video…", video_left: "About {t} left", video_counting: "Working out the time left…",
+    video_done: "Done ✓ The protected copy is next to the original:", video_failed: "The protection did not finish: {why}", video_cancelled: "Cancelled. Nothing was saved.",
+    video_open: "Open the video", video_folder: "Open the folder", video_busy_live: "Stop the stream first, then protect the video.",
+    t_min: "{m} min", t_hour: "{h} h {m} min", t_sec: "under a minute",
     pics_title: "Pictures always covered", pics_sub: "Per game: anything that shows at the same place (the map, the phone, a menu) is covered as soon as it appears.",
     pic_new: "Add picture", pic_game: "Game", pic_name: "Picture name (e.g. the map)", pic_full: "Cover the whole screen when it shows",
     pic_full_sub: "Instead of only its place", pic_save: "Save", pic_retake: "New snapshot",
@@ -173,6 +191,7 @@ function go(name) {
   if (name === "setup") paintSetup();
   if (name === "settings") paintSettings(true);
   if (name === "pictures") { $("pic-need").hidden = true; paintPictures(true); }
+  if (name === "video") paintVideo();
 }
 
 // --- live view --------------------------------------------------------------------------------------------
@@ -409,6 +428,57 @@ function platformForm(second) {
   return box;
 }
 
+// --- protect a recorded video ---------------------------------------------------------------------------------
+let videoK = null;  // the strength picked on this page (starts as the live one)
+
+function clock(seconds) {
+  if (seconds < 60) return w("t_sec");
+  const m = Math.round(seconds / 60);
+  return m < 60 ? w("t_min").replace("{m}", m) : w("t_hour").replace("{h}", Math.floor(m / 60)).replace("{m}", m % 60);
+}
+
+function paintVideo() {
+  const v = S.video, busy = v.phase === "loading" || v.phase === "working";
+  const SENS = S.settings.sens_levels;
+  const k = videoK ?? S.settings.sens;
+  const pick = SENS.reduce((a, b) => (Math.abs(b[1] - k) < Math.abs(a[1] - k) ? b : a));
+  const seg = $("vid-sens");
+  if (!seg.childElementCount) {
+    SENS.forEach(([key, val]) => {
+      const b = el("button", { type: "button", role: "radio" });
+      b.dataset.k = val; b.dataset.w = key; b.textContent = w(key);
+      b.onclick = () => { videoK = val; paintVideo(); };
+      seg.append(b);
+    });
+  }
+  seg.querySelectorAll("button").forEach((b) => { b.setAttribute("aria-checked", String(+b.dataset.k === pick[1])); b.disabled = busy; });
+  $("vid-sens-text").textContent = w(pick[0] + "_t");
+  $("vid-file").textContent = v.file ? v.file.split(/[\\/]/).pop() : w("video_none");
+  $("vid-file").title = v.file || "";
+  $("vid-card").textContent = S.running ? w("video_busy_live") : w(v.weak ? "video_card_weak" : "video_card_ok");
+  $("vid-pick").disabled = busy;
+  $("vid-start").disabled = busy || !v.file || S.running;
+  // the job
+  $("vid-job").hidden = v.phase === "idle";
+  if (v.phase === "idle") return;
+  $("vid-name").textContent = v.name;
+  $("vid-pct").textContent = v.phase === "working" || v.phase === "done" ? v.percent + "%" : "";
+  const bar = $("vid-bar");
+  bar.classList.toggle("spin", v.phase === "loading");
+  bar.style.width = v.phase === "loading" ? "" : (v.phase === "done" ? 100 : v.percent) + "%";
+  const st = $("vid-status");
+  st.className = "explain " + ({ done: "ok", failed: "bad" }[v.phase] || "");
+  st.textContent = {
+    loading: w("video_loading"),
+    working: w("video_working") + "  " + (v.left_s == null ? w("video_counting") : w("video_left").replace("{t}", clock(v.left_s))),
+    done: w("video_done") + "\n" + v.output,
+    failed: w("video_failed").replace("{why}", v.why || "—"),
+    cancelled: w("video_cancelled"),
+  }[v.phase] || "";
+  $("vid-cancel").hidden = !busy;
+  $("vid-open").hidden = $("vid-folder").hidden = v.phase !== "done";
+}
+
 // --- pictures always covered -------------------------------------------------------------------------------
 let brandV = 0;
 let picRect = null;
@@ -537,6 +607,7 @@ async function tick() {
   if (view === "settings") paintSettings(false);
   if (view === "check") paintCheck();
   if (view === "pictures") paintPictures(false);
+  if (view === "video") paintVideo();
   document.querySelectorAll(".result").forEach((r) => { r.textContent = S.test.text; r.className = "result " + (S.test.kind || ""); });
   if (view === "setup" && !document.activeElement?.matches("input")) paintSetupLight();
 }
@@ -569,6 +640,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   };
   $("brand-clear").onclick = () => act("brand_clear").then(() => { brandV = Date.now(); paintSettings(false); });
   $("pic-new").onclick = picStart;
+  $("vid-pick").onclick = () => act("video_pick");
+  $("vid-start").onclick = () => act("video_start", { k: videoK ?? S.settings.sens });
+  $("vid-cancel").onclick = () => act("video_cancel");
+  $("vid-open").onclick = () => act("video_open", {});
+  $("vid-folder").onclick = () => act("video_open", { folder: true });
   $("pic-retake").onclick = picStart;
   $("pic-cancel").onclick = () => { $("pic-add").hidden = true; };
   $("pic-save").onclick = picSave;

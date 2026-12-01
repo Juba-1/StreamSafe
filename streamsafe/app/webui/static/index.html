@@ -27,6 +27,7 @@
     <nav class="side" aria-label="sections">
       <button class="nav on" data-view="live" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span data-w="nav_live"></span></button>
       <button class="nav" data-view="setup" type="button"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h6"/></svg><span data-w="nav_setup"></span></button>
+      <button class="nav" data-view="video" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg><span data-w="nav_video"></span></button>
       <button class="nav" data-view="pictures" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8.5" r="1.5"/></svg><span data-w="nav_pictures"></span></button>
       <button class="nav" data-view="settings" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span data-w="nav_settings"></span></button>
       <button class="nav" data-view="check" type="button"><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span data-w="nav_check"></span></button>
@@ -119,6 +120,32 @@
         </div>
         <div id="pic-need" class="card" hidden><p class="explain" data-w="pic_need"></p><div class="row-btns"><button id="pic-trial" class="secondary" type="button" data-w="trial"></button></div></div>
         <div id="pic-list"></div>
+      </section>
+
+      <!-- VIDEO: protect a recorded video -->
+      <section id="view-video" class="view video" hidden>
+        <div class="page-head"><div><h1 data-w="video_title"></h1><p class="muted" data-w="video_sub"></p></div></div>
+        <div id="vid-form" class="card vid-form">
+          <div class="vid-pick">
+            <button id="vid-pick" class="secondary" type="button" data-w="video_pick"></button>
+            <span id="vid-file" class="vid-file muted"></span>
+          </div>
+          <label class="lab" data-w="sens"></label>
+          <div id="vid-sens" class="segmented" role="radiogroup"></div>
+          <p id="vid-sens-text" class="explain"></p>
+          <p id="vid-card" class="explain"></p>
+          <div class="row-btns"><button id="vid-start" class="primary" type="button" data-w="video_start"></button></div>
+        </div>
+        <div id="vid-job" class="card vid-job" hidden>
+          <div class="job-row"><b id="vid-name"></b><span id="vid-pct" class="vid-pct"></span></div>
+          <div class="bar"><i id="vid-bar"></i></div>
+          <p id="vid-status" class="explain"></p>
+          <div class="row-btns">
+            <button id="vid-open" class="primary" type="button" data-w="video_open" hidden></button>
+            <button id="vid-folder" class="secondary" type="button" data-w="video_folder" hidden></button>
+            <button id="vid-cancel" class="ghost" type="button" data-w="cancel" hidden></button>
+          </div>
+        </div>
       </section>
 
       <!-- SETTINGS -->

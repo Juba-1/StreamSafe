@@ -16,11 +16,12 @@ from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from streamsafe import session_report
+from streamsafe import sensitivity, session_report
 from streamsafe.app import engine, fetch, heads, ingest, keystore, modelpack, nvidia_pack, paths, pictures, release, updates
 from streamsafe.app import held as held_mod
 from streamsafe.app import license as lic
 from streamsafe.app import settings as settings_mod
+from streamsafe.app import video as video_mod
 from streamsafe.app.settings import INPUT_FILE, INPUT_SRT, OUTPUT_RECORD, OUTPUT_RTMP, OUTPUT_WINDOW, Settings
 from streamsafe.branding import PRODUCT_NAME
 from streamsafe.io import link
@@ -72,6 +73,7 @@ class Controller:
         self.keys2 = keystore.KeyStore(kf.with_name(kf.stem + "_2" + kf.suffix), guard)  # the extra platform's key
         self.engine = engine.EngineProcess(self._engine_line, engine.Redactor())
         self.held = held_mod.Held()  # an engine loaded ahead, waiting for Start
+        self.video = video_mod.VideoJob(self._new_log)  # a recorded video being protected (``app/video.py``)
         self._starting = threading.Lock()  # a start and the prewarm never overlap (no second engine beside a run)
         self.tracker = engine.StatusTracker()
         self.check_result = CheckResult()
@@ -141,6 +143,8 @@ class Controller:
         out: list[str] = []
         if self.engine.running:
             return ["why_running"]
+        if self.video.running:
+            return ["why_video_running"]
         if self.expired():
             out.append("why_expired")
         out += s.problems()
@@ -606,6 +610,9 @@ class Controller:
             return  # a start is going on
         try:
             s = self.settings
+            if self.video.running:  # the card is busy with a video: nothing loaded beside it
+                self.held.drop()
+                return
             if self.engine.running or s.output != OUTPUT_RTMP or s.input == INPUT_FILE or self.blockers(key, s):
                 if not self.engine.running:
                     self.held.drop()  # not startable now (key, models, licence ...): nothing loaded for nothing
@@ -682,8 +689,57 @@ class Controller:
         self.close_out()
 
     def close(self) -> None:
-        """The window is closing: end a held engine (a running one is stopped by ``stop``)."""
+        """The window is closing: end a held engine and a video job (a running stream is stopped by ``stop``)."""
         self.held.drop(wait=True)
+        self.video.cancel()
+
+    # --- protect a recorded video (app/video.py) -----------------------------------------------------------------
+    LIVE_ONLY_CHECKS = ("gpu", "runtime")  # a video needs no card fast enough for live: these never block it
+
+    def video_weak(self) -> bool:
+        """The card is too weak for the models (the live check failed on it): the processor does the video."""
+        return any((self.check_result.item(n) or {}).get("status") == "fail" for n in self.LIVE_ONLY_CHECKS)
+
+    def video_blockers(self) -> list[str]:
+        if self.engine.running:
+            return ["why_running"]
+        if self.video.running:
+            return ["why_video_running"]
+        out: list[str] = []
+        if self.expired():
+            out.append("why_expired")
+        if self.models_problem():
+            out.append("why_models")
+        why = self.heads_problem()
+        if why:
+            out.append("why_heads_placeholder" if why == "placeholder" else "why_heads")
+        failed = [c.get("name") for c in self.check_result.checks if c.get("status") == "fail"]
+        if any(n not in self.LIVE_ONLY_CHECKS for n in failed):
+            out.append("why_check")
+        if release.LICENSE_REQUIRED and not self.license_status.ok:
+            out.append("why_license_" + (self.license_status.reason or "invalid"))
+        return out
+
+    def start_video(self, path: str, strength: float) -> None:
+        """Protect the video at ``path`` with the cover strength ``strength`` (``sensitivity`` k). Raises
+        RuntimeError with the i18n key of what stops it."""
+        why = self.video_blockers()
+        if why:
+            raise RuntimeError(why[0])
+        source = Path(path)
+        weak = self.video_weak()
+        self.held.drop(wait=True)  # the card is the video's alone
+        s = self.settings
+        env = engine.engine_env(os.environ, self.use_nvidia and not weak, "", self.env, brand_image=s.brand_image)
+        env["THR_SCALE"] = str(sensitivity.clamp(strength))
+        env["COVER_MODE"] = s.cover_mode
+        reports = str(paths.reports_dir(self.env))
+
+        def cmd_for(part: Path, step: int) -> list[str]:
+            args = ["run", "--input", f"file:{source}", "--output", f"record:{part}", "--mode", "video", "--fps", "auto"]
+            return engine.exe_command([*args, "--video-step", str(step), "--report-dir", reports])
+
+        self.video.start(source, cmd_for, env, weak)
 
     def last_report(self) -> Path | None:
         return engine.last_report(paths.reports_dir(self.env))

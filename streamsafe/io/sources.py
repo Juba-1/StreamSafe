@@ -188,6 +188,7 @@ class FFmpegSource:
         self.crop = shape_in_16x9(*size, *self.size) if self.size != tuple(size) else None
         self.live = url.split("://", 1)[0].lower() in LIVE_SCHEMES if live is None else live
         self.frame_index = -1  # number (over all connections) of the frame frames() gave last
+        self.expected_frames = 0  # a video file: about how many frames it gives (progress); 0 = unknown
         self.dropped_audio_frames = 0
         self.error = ""
         self.connections = 0  # how many times a sender started sending
@@ -426,6 +427,19 @@ class DeviceSource:
         self._cap.release()
 
 
+def expected_frames(path: str, fps: float, max_seconds: float = 1e9) -> int:
+    """About how many frames a video file gives at ``fps`` (its length times the rate); 0 when unknown.
+    For the progress of a recorded video only - nothing depends on it being exact."""
+    cap = cv2.VideoCapture(path)
+    try:
+        count, rate = cap.get(cv2.CAP_PROP_FRAME_COUNT), cap.get(cv2.CAP_PROP_FPS)
+    finally:
+        cap.release()
+    if count <= 0 or rate <= 0:
+        return 0
+    return int(min(count / rate, max_seconds) * fps)
+
+
 def open_source(
     spec: str, fps: float = 30.0, max_seconds: float = 1e9, size: tuple[int, int] | None = None, audio: bool = True
 ) -> FrameSource:
@@ -451,7 +465,9 @@ def open_source(
             size = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
             cap.release()
         args = ("-t", f"{max_seconds:g}") if max_seconds < 1e8 else ()
-        return FFmpegSource(path, size, fps, input_args=args, live=False, audio=audio)
+        source = FFmpegSource(path, size, fps, input_args=args, live=False, audio=audio)
+        source.expected_frames = expected_frames(path, fps, max_seconds)
+        return source
     if "://" in spec:
         return FFmpegSource(spec, size or DEFAULT_SIZE, fps, audio=audio)
     return VideoFileSource(spec, fps, max_seconds, size)

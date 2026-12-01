@@ -409,9 +409,10 @@ class EngineProcess:
         """The secrets (stream key, full output address) to blank out of every line from now on."""
         self._redactor = Redactor(*secrets)
 
-    def start(self, cmd: list[str], env: Mapping[str, str], log_path: Path | None = None) -> None:
+    def start(self, cmd: list[str], env: Mapping[str, str], log_path: Path | None = None, priority: bool = True) -> None:
         """``log_path``: every (redacted) output line is also kept there, so a tester can send it when something
-        goes wrong (the window keeps only the last lines)."""
+        goes wrong (the window keeps only the last lines). ``priority``: above normal (a live stream); False for
+        a long job the PC should stay usable during (a recorded video)."""
         if self.running:
             raise RuntimeError("already running")
         self.stop_requested = False
@@ -434,7 +435,7 @@ class EngineProcess:
             bufsize=1,
             # above normal (as OBS does for its own streaming): the frame pacing never waits behind the game.
             # Its analyzer child starts at normal priority (Windows' rule), so the game keeps its share.
-            creationflags=_no_window_flags() | priority_flags(),
+            creationflags=_no_window_flags() | (priority_flags() if priority else 0),
         )
         self._reader = threading.Thread(target=self._read, args=(self._proc,), name="engine-output", daemon=True)
         self._reader.start()

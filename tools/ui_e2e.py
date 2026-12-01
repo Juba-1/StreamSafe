@@ -68,7 +68,7 @@ def run(page: Page, app: App, out: Path, live: bool) -> None:
     check("status" in s and "settings" in s, "the app answers /api/state")
 
     # --- every view opens -----------------------------------------------------------------------------------
-    for view in ("live", "setup", "pictures", "settings", "check"):
+    for view in ("live", "setup", "video", "pictures", "settings", "check"):
         page.click(f"[data-view={view}]")
         check(wait_for(lambda v=view: page.locator(f"#view-{v}").is_visible()), f"menu: «{view}» opens")
         shot(f"view_{view}")
@@ -165,6 +165,15 @@ def run(page: Page, app: App, out: Path, live: bool) -> None:
     page.click("#pic-new")
     if not app.state()["running"]:
         check(wait_for(lambda: page.locator("#pic-need").is_visible()), "add picture without protection running explains what to do")
+    page.click("[data-view=video]")  # protect a recorded video (the file dialog itself is the system's: not pressed)
+    check(page.locator("#vid-sens button").count() == 3, "video: the three strengths")
+    if not app.state()["video"]["file"]:
+        check(page.locator("#vid-start").is_disabled(), "video: Start waits for a picked video")
+    page.locator("#vid-sens button").nth(0).click()
+    first = page.locator("#vid-sens button").nth(0)
+    check(wait_for(lambda: first.get_attribute("aria-checked") == "true"), "video: a strength can be picked")
+    check(app.state()["video"]["phase"] in ("idle", "done", "failed", "cancelled"), "video: no job runs by itself")
+    shot("video")
     page.click("[data-view=check]")
     page.click("#recheck")
     check(wait_for(lambda: page.locator("#checks li").count() > 0, 30), "system check lists its results")

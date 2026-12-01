@@ -31,8 +31,31 @@ from urllib.parse import parse_qs, urlparse
 from streamsafe import sensitivity
 from streamsafe.app import controller, engine, hotkey, i18n, ingest, modelpack, obs_setup, passkey, plan, preflight, release, updates
 from streamsafe.app import settings as cfg
+from streamsafe.app import video as video_mod
 
 STATIC = Path(__file__).with_name("static")
+VIDEO_TYPES = "*.mp4 *.mkv *.mov *.avi *.webm *.flv *.ts *.m4v *.wmv"
+
+
+def pick_video_file(title: str) -> str:
+    """The system's open-file dialog for a video; "" when cancelled or no dialog can open here."""
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+    except ImportError:
+        return ""
+    try:
+        root = tk.Tk()
+    except tk.TclError:  # no display (a test machine)
+        return ""
+    try:
+        root.withdraw()
+        root.attributes("-topmost", True)  # above the app window, not behind it
+        return filedialog.askopenfilename(parent=root, title=title, filetypes=[("Video", VIDEO_TYPES), ("*", "*.*")]) or ""
+    finally:
+        root.destroy()
+
+
 PREWARM_EVERY_S = 2.0  # how often an idle window makes sure an engine is loaded and waiting (``Controller.prewarm``)
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 STATUS = {  # engine status -> (i18n label, i18n hint, look)
@@ -75,6 +98,7 @@ class WebApp:
         self._hotkey: hotkey.Hotkey | None = None
         self._announced = False
         self._prewarm_at = 0.0
+        self.video_file = ""  # the video picked for protecting (``do_video_pick``)
         self.arm_panic_key()
         threading.Thread(target=self._first_checks, name="first-checks", daemon=True).start()
 
@@ -175,6 +199,7 @@ class WebApp:
             "version": updates.current_version(),
             "status": {"key": status, "label": self.tr(label), "hint": self.tr(hint), "look": look},
             "running": running,
+            "video": self.video_view(),
             "held": "" if running else ("ready" if c.held.ready else "loading" if c.held.loading else ""),
             "preview_mode": c.preview,
             "preview_at": pf.stat().st_mtime if running and pf.is_file() else 0,
@@ -601,6 +626,36 @@ class WebApp:
         elif what == "report" and self.ctrl.last_report():
             with contextlib.suppress(OSError):
                 os.startfile(str(self.ctrl.last_report()))  # type: ignore[attr-defined]
+
+    # --- protect a recorded video (app/video.py) ----------------------------------------------------------------
+    def video_view(self) -> dict:
+        c = self.ctrl
+        weak = c.video.state.weak if c.video.running else c.video_weak()
+        return {**c.video.state.view(), "file": self.video_file, "weak": weak}
+
+    def do_video_pick(self, a: dict) -> dict:
+        """The system's file dialog (the page itself never sees a path on this PC)."""
+        path = pick_video_file(self.tr("video_pick_title"))
+        if path:
+            self.video_file = path
+        return {"ok": True, "path": self.video_file}
+
+    def do_video_start(self, a: dict) -> dict:
+        if not self.video_file:
+            return {"ok": False, "why": self.tr("video_missing")}
+        try:
+            self.ctrl.start_video(self.video_file, float(a.get("k", self.ctrl.settings.sens_scale)))
+        except (RuntimeError, OSError, ValueError) as exc:
+            return {"ok": False, "why": self.tr("not_ready", why=self.tr(str(exc)))}
+        return {"ok": True}
+
+    def do_video_cancel(self, a: dict) -> None:
+        self.ctrl.video.cancel()
+
+    def do_video_open(self, a: dict) -> None:
+        out = self.ctrl.video.state.output
+        if out and self.ctrl.video.state.phase == "done":
+            video_mod.open_path(out, folder=bool(a.get("folder")))
 
     def shutdown(self) -> None:
         if self._hotkey is not None:

@@ -36,7 +36,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--input", required=True, help="video file, FFmpeg URL or device:<name|index>")
     p.add_argument("--output", action="append", default=[], help="mp4 file, FFmpeg URL or 'window' (repeatable)")
     p.add_argument("--extra-output", action="append", default=[], help="another platform, best effort (repeatable)")
-    p.add_argument("--mode", choices=["realtime", "offline"], help="default: realtime")
+    p.add_argument("--mode", choices=["realtime", "offline", "video"], help="default: realtime; video: a recorded video at leisure")
+    p.add_argument("--video-step", type=int, default=1, help="video mode: a decision every N frames (1 = every frame)")
     p.add_argument("--delay", type=float, help="stream delay in seconds")
     p.add_argument("--secs", type=float, help="stop a file input after this many seconds")
     p.add_argument("--size", help="output frame size WxH (default: the input's own 16:9 size)")
@@ -102,6 +103,8 @@ def main(
     fps = input_fps(args.input, args.fps)
     if fps and fps != cfg.runtime.fps:
         cfg.at_fps(fps)
+    if cfg.runtime.mode == "video":
+        cfg.for_video(args.video_step)
     if args.bitrate:
         os.environ["VIDEO_KBPS"] = str(args.bitrate)
     size = tuple(int(v) for v in args.size.lower().split("x")) if args.size else None

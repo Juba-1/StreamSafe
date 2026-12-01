@@ -198,3 +198,14 @@ def test_streamer_logo_is_kept_as_a_copy_and_goes_on_the_full_screen_cover(ctrl,
     assert ctrl.set_brand_image(str(bad)) == "brand_bad" and ctrl.settings.brand_image == kept
     assert ctrl.set_brand_image("") == "" and ctrl.settings.brand_image == ""
     assert engine.engine_env({"SCENE_IMAGE": "old"}, False, data_env=ctrl.env)["SCENE_IMAGE"] == ours  # never a stale value
+
+
+def test_video_is_not_blocked_by_a_card_too_weak_for_live(ctrl):
+    """A failing card check stops live, not a video: the processor does it (``video_weak``)."""
+    c = ctrl[0] if isinstance(ctrl, tuple) else ctrl
+    c.check_result = controller.CheckResult("fail", [{"name": "gpu", "status": "fail"}, {"name": "ffmpeg", "status": "ok"}])
+    assert c.video_weak() is True
+    assert "why_check" not in c.video_blockers()
+    assert "why_check" in c.blockers()
+    c.check_result = controller.CheckResult("fail", [{"name": "ffmpeg", "status": "fail"}])
+    assert "why_check" in c.video_blockers() and c.video_weak() is False

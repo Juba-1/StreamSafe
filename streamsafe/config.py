@@ -196,7 +196,8 @@ class RenderConfig:
 
 @dataclass
 class RuntimeConfig:
-    mode: str = "realtime"  # realtime: analyzer in its own process, real clock; offline: deterministic
+    mode: str = "realtime"  # realtime: analyzer in its own process, real clock; offline: deterministic;
+    # video: a recorded video protected at leisure (offline + its sound + progress, ``Config.for_video``)
     step_every: int = 3  # one decision every N frames at most (offline: exactly), 10/s at 30 fps
     delay: float = 2.0  # stream delay in seconds: frame f is shown at capture_time(f) + delay
     fps: float = 30.0  # output frame rate
@@ -257,6 +258,17 @@ class Config:
         rd.max_span = max(1, round(9 * k))
         rd.hold = max(1, round(2 * k))
         rd.lookahead_frames = max(1, round(60 * k))
+        return self
+
+    def for_video(self, step: int = 1, lookahead_s: float = 3.0) -> Config:
+        """A recorded video, protected with no clock: a decision every ``step`` frames (1 = every frame; a weak
+        card or the processor alone may take 2-3 to finish sooner) and a look-ahead of ``lookahead_s`` - a person
+        found risky is also covered from the moment they came into view. Call after ``at_fps``."""
+        fps = self.runtime.fps
+        self.runtime.mode = "video"
+        self.runtime.step_every = max(1, int(step))
+        self.render.lookahead = True
+        self.render.lookahead_frames = max(1, round(lookahead_s * fps))
         return self
 
     def set(self, name: str, value: Any) -> None:
