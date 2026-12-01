@@ -50,6 +50,7 @@ command -v ffmpeg >/dev/null || { apt-get update -qq && apt-get install -y -qq f
 export BACKEND=onnx ONNX_DIR=/workspace/m/v1 TRT_CACHE=/workspace/trt HEAD_DIR=/workspace/heads
 TRT=1 python -m streamsafe.prepare --models $ONNX_DIR 2>&1 | grep -v "timing cache" | tail -2
 export TRT=1 TRT_BUILD=0 LOGO=$ENG/marketing/logo_rgba.png SCENE_IMAGE=$ENG/marketing/logo.png SLATE_IMAGE=$ENG/marketing/logo.png SCENE_TEXT= SLATE_TEXT=
+if [[ " ${PARTS:-gpu cpu} " == *" gpu "* ]]; then
 echo "== video mode on the GPU (every frame, look-ahead 3 s) vs live, balanced"
 t0=$(date +%s)
 THR_SCALE=1.95 timeout 2400 python -m streamsafe.cli --input "file:$TR" --output "record:/workspace/vid_gpu.mp4" --mode video --fps auto \
@@ -62,9 +63,10 @@ for n in video_gpu live; do [ -f $R/diag_$n.json ] && python tools/annotate_diag
 ffmpeg -hide_banner -loglevel error -i /workspace/vid_gpu.mp4 -vf "fps=0.5,scale=320:180,tile=6x8" -frames:v 1 -q:v 4 -y $R/sheet_video_gpu.jpg
 ffmpeg -hide_banner -loglevel error -i /workspace/live.mp4 -vf "fps=0.5,scale=320:180,tile=6x8" -frames:v 1 -q:v 4 -y $R/sheet_live.jpg
 ffprobe -v error -show_entries stream=codec_type,width,height,r_frame_rate:format=duration -of compact /workspace/vid_gpu.mp4 | tee $R/probe_video_gpu.txt
+fi
 echo "== video mode on the processor only (a card too weak for live): first 20 s, a decision every 3 frames"
 t0=$(date +%s)
-STREAMSAFE_EP=cpu TRT=0 THR_SCALE=1.95 timeout 2400 python -m streamsafe.cli --input "file:$TR" --output "record:/workspace/vid_cpu.mp4" --mode video \
+STREAMSAFE_EP=cpu ALLOW_CPU=1 TRT=0 THR_SCALE=1.95 timeout 2400 python -m streamsafe.cli --input "file:$TR" --output "record:/workspace/vid_cpu.mp4" --mode video \
   --fps auto --video-step 3 --secs 20 --stats $R/stats_video_cpu.json --no-report > $R/eng_video_cpu.txt 2>&1 || echo "ENG_FAIL video_cpu"
 echo "VIDEO_CPU_SECONDS_FOR_20S $(( $(date +%s) - t0 ))"
 grep -E "video_progress" $R/eng_video_cpu.txt | tail -1

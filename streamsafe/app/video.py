@@ -113,7 +113,7 @@ class VideoJob:
         step = STEP_WEAK if weak else STEP_GOOD
         env = dict(env)
         if weak:  # the processor: slower, but it never runs the PC out of video memory
-            env.update({"STREAMSAFE_EP": "cpu", "TRT": "0", "STREAMSAFE_SKIP_GPU_CHECK": "1"})
+            env.update({"STREAMSAFE_EP": "cpu", "ALLOW_CPU": "1", "TRT": "0", "STREAMSAFE_SKIP_GPU_CHECK": "1"})
         with self._lock:
             self.state = State(phase="loading", source=str(source), output=str(out), started=time.monotonic(), weak=weak)
             self._out = out
