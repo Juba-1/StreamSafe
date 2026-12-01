@@ -5,7 +5,8 @@ risky is covered from the moment they came into view - more careful than live, w
 seconds after it was captured. Speed only changes how long it takes, so any card works:
   * a card the live check accepts: every frame (``STEP_GOOD``);
   * a card too weak for live (little video memory, built-in graphics): the models run on the processor, which
-    never freezes the PC, every ``STEP_WEAK``-th frame (look-ahead still covers the frames between).
+    never freezes the PC, every ``STEP_WEAK``-th frame (look-ahead still covers the frames between). Slow: on
+    the processor a minute of video takes about 20 minutes or more.
 The engine says how far it got (``STATUS video_progress``); the window shows a bar and the time left.
 The copy is written under a temporary name and only renamed when complete: a cancelled or failed job leaves
 no half video.
@@ -25,7 +26,7 @@ from streamsafe.app import engine
 from streamsafe.io import link
 
 STEP_GOOD = 1
-STEP_WEAK = 3
+STEP_WEAK = 6  # the processor: about 1.2 s a decision (video_r2: 20 s of video took 888 s at every 3rd frame)
 SUFFIX = " - StreamSafe"
 PARTIAL = ".partial"
 VIDEO_TYPES = (".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".ts", ".m4v", ".wmv")
