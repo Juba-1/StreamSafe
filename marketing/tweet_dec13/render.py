@@ -143,7 +143,8 @@ def state() -> dict:
         if not video
         else {"key": "stopped", "label": tr("st_stopped"), "hint": tr("st_hint_stopped"), "look": "idle"},
         "running": not video,
-        "video": {"phase": "working", "name": "GTA6_stream_ep12.mp4", "percent": 64, "left_s": 312, "output": "", "why": "",
+        "video": {"phase": "done", "name": "GTA6_stream_ep12.mp4", "percent": 100, "left_s": 0,
+                  "output": "C:\\Videos\\GTA6_stream_ep12 - StreamSafe.mp4", "why": "",
                   "file": "C:\\Videos\\GTA6_stream_ep12.mp4", "weak": False}
         if video
         else {"phase": "idle", "file": "", "weak": False},
@@ -226,14 +227,15 @@ def main() -> None:
         for lg in ("ar", "en"):
             for view in ("live", "pictures", "video"):
                 LANG["v"], VIEW["v"] = lg, view
-                page = b.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=2)
+                width = 1440 if view == "live" else 1180
+                page = b.new_page(viewport={"width": width, "height": 900}, device_scale_factor=2)
                 page.goto(url)
                 page.wait_for_timeout(2500)
                 page.click(f"[data-view={view}]")
                 page.wait_for_timeout(2500)
                 hgt = page.evaluate("Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)")
                 if hgt > 900:
-                    page.set_viewport_size({"width": 1440, "height": min(hgt, 1300)})
+                    page.set_viewport_size({"width": width, "height": min(hgt, 1300)})
                     page.wait_for_timeout(800)
                 page.screenshot(path=str(out / f"{lg}_{view}.png"))
                 page.close()
