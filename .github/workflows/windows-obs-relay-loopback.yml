@@ -27,10 +27,10 @@ jobs:
         shell: pwsh
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'obs-loopback.zip'
-          $home = Join-Path $env:RUNNER_TEMP 'ss-obs-bin'
+          $obsBinDir = Join-Path $env:RUNNER_TEMP 'ss-obs-bin'
           Invoke-WebRequest -Uri 'https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.0.3-Windows-x64.zip' -OutFile $zip
           if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '18a68c325adbda6f6082d5281021a8d1e35a6432842800618e8690b71925c107') { throw 'OBS archive digest mismatch' }
-          Expand-Archive $zip $home -Force
+          Expand-Archive $zip $obsBinDir -Force
       - name: Relay real OBS color scene over SRT to StreamSafe and local RTMP
         shell: pwsh
         run: |
