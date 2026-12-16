@@ -1,0 +1,90 @@
+name: Windows OBS StreamSafe local relay
+on:
+  push:
+    branches: [fix/kick-mf-cbr-2026-12-16]
+    paths: ['.github/workflows/windows-obs-relay-loopback.yml']
+permissions:
+  contents: read
+jobs:
+  relay:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare test runtime and exact FFmpeg
+        shell: pwsh
+        run: |
+          python -m pip install -e .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/get_ffmpeg.py build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Download and verify official portable OBS
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'obs-loopback.zip'
+          $home = Join-Path $env:RUNNER_TEMP 'ss-obs-bin'
+          Invoke-WebRequest -Uri 'https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.0.3-Windows-x64.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '18a68c325adbda6f6082d5281021a8d1e35a6432842800618e8690b71925c107') { throw 'OBS archive digest mismatch' }
+          Expand-Archive $zip $home -Force
+      - name: Relay real OBS color scene over SRT to StreamSafe and local RTMP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $obs = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'ss-obs-bin') -Filter obs64.exe -File -Recurse | Select-Object -First 1).FullName
+          if (-not $obs) { throw 'OBS executable not found' }
+          $ff = (Resolve-Path 'build/ffmpeg/bin/ffmpeg.exe').Path
+          $env:PATH = (Split-Path $ff) + ';' + $env:PATH
+          $env:ENCODER = 'h264_mf'
+          Remove-Item Env:ENCODER_PLAIN -ErrorAction SilentlyContinue
+          $work = Join-Path $env:RUNNER_TEMP 'ss-obs-loopback'
+          New-Item -ItemType Directory -Force $work | Out-Null
+          $cfg = Join-Path $env:APPDATA 'obs-studio'
+          if (Test-Path $cfg) { throw 'Unexpected preexisting OBS profile; refusing to start' }
+          $prof = Join-Path $cfg 'basic/profiles/Untitled'
+          $scenes = Join-Path $cfg 'basic/scenes'
+          New-Item -ItemType Directory -Force $prof, $scenes | Out-Null
+          $ini = "[General]`r`nFirstRun=false`r`nLastVersion=520093696`r`n`r`n[Basic]`r`nProfile=Untitled`r`nProfileDir=Untitled`r`nSceneCollection=Untitled`r`nSceneCollectionFile=Untitled`r`nConfigOnNewProfile=false`r`n"
+          $ini | Set-Content (Join-Path $cfg 'global.ini') -Encoding ascii
+          $ini | Set-Content (Join-Path $cfg 'user.ini') -Encoding ascii
+          "[General]`r`nName=Untitled`r`n[Video]`r`nBaseCX=640`r`nBaseCY=360`r`nOutputCX=640`r`nOutputCY=360`r`nFPSType=0`r`nFPSCommon=30`r`n[Output]`r`nMode=Simple`r`n[SimpleOutput]`r`nVBitrate=2500`r`nStreamEncoder=x264`r`n" | Set-Content (Join-Path $prof 'basic.ini') -Encoding ascii
+          '{"type":"rtmp_custom","settings":{"server":"srt://127.0.0.1:19000","key":"","use_auth":false,"bwtest":false}}' | Set-Content (Join-Path $prof 'service.json') -Encoding ascii
+          '{"name":"Untitled","current_scene":"Scene","current_program_scene":"Scene","scene_order":[{"name":"Scene"}],"sources":[{"id":"color_source_v3","versioned_id":"color_source_v3","name":"Synthetic color","uuid":"0e4f5b2e-1111-4c1a-9a7e-000000000001","settings":{"color":4278222848,"width":640,"height":360}},{"id":"scene","versioned_id":"scene","name":"Scene","uuid":"0e4f5b2e-1111-4c1a-9a7e-000000000002","settings":{"id_counter":1,"items":[{"name":"Synthetic color","source_uuid":"0e4f5b2e-1111-4c1a-9a7e-000000000001","visible":true,"id":1}]}}]}' | Set-Content (Join-Path $scenes 'Untitled.json') -Encoding ascii
+          $out = Join-Path $work 'local.flv'
+          $log = Join-Path $work 'engine.log'
+          $endpoint = 'rtmp://127.0.0.1:19350/app/loopback_only'
+          $receiver = $null; $engine = $null; $ui = $null
+          try {
+            $receiver = Start-Process $ff -ArgumentList @('-nostdin','-hide_banner','-loglevel','error','-y','-listen','1','-i',$endpoint,'-c','copy',$out) -PassThru -WindowStyle Hidden
+            Start-Sleep -Seconds 2
+            $engine = Start-Process (Get-Command python).Source -ArgumentList @('-m','streamsafe.app.entry','selftest-stream','--input','srt://127.0.0.1:19000?mode=listener','--output',$endpoint,'--delay','1','--size','640x360','--bitrate','2500','--no-report') -RedirectStandardOutput $log -RedirectStandardError (Join-Path $work 'engine.err') -PassThru -WindowStyle Hidden
+            Start-Sleep -Seconds 7
+            $ui = Start-Process $obs -ArgumentList @('--disable-updater','--startstreaming') -WorkingDirectory (Split-Path $obs) -PassThru
+            $cbr = $false; $connected = $false
+            $deadline = (Get-Date).AddSeconds(120)
+            while ((Get-Date) -lt $deadline) {
+              if ($engine.HasExited -or $receiver.HasExited) { break }
+              $raw = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
+              $connected = $raw -match '"obs_connected"'
+              $children = Get-CimInstance Win32_Process -Filter "Name='ffmpeg.exe' AND ParentProcessId=$($engine.Id)"
+              $cbr = $cbr -or [bool]($children | Where-Object { $_.CommandLine -like '*127.0.0.1:19350/*' -and $_.CommandLine -match '\bh264_mf\b' -and $_.CommandLine -match '-rate_control\s+cbr\b' })
+              if ($connected -and $cbr -and (Test-Path $out) -and (Get-Item $out).Length -gt 20000) { break }
+              Start-Sleep -Seconds 2
+            }
+            Write-Host "OBS connected over SRT: $connected; owned FFmpeg CBR verified: $cbr"
+            if (-not $connected -or -not $cbr -or -not (Test-Path $out) -or (Get-Item $out).Length -le 20000) {
+              Get-Content $log,(Join-Path $work 'engine.err') -ErrorAction SilentlyContinue | Select-Object -Last 25 | ForEach-Object { Write-Host ($_ -replace 'loopback_only','[synthetic]') }
+              throw 'Missing real OBS input, explicit CBR encoder, or local FLV'
+            }
+          } finally {
+            foreach ($proc in @($ui,$engine,$receiver)) {
+              if ($proc -and -not $proc.HasExited) { & taskkill /T /F /PID $proc.Id | Out-Null }
+            }
+          }
+          & $ff -nostdin -hide_banner -loglevel error -i $out -map 0:v:0 -frames:v 15 -an -f null -
+          if ($LASTEXITCODE -ne 0) { throw 'FFmpeg could not decode locally received video' }
+          Write-Host 'PASS: real OBS synthetic scene, localhost SRT, StreamSafe Media Foundation CBR, localhost RTMP, decodable video.'
