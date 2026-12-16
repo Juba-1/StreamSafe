@@ -10,6 +10,13 @@
 models back). ``--models-dir`` is the folder written by ``tools/export_onnx.py`` (with its manifest.json);
 ``--heads-dir`` holds fast_h6.txt, male_h6.txt, thr_h6.txt (and scene_h.txt). Needs ``pip install cryptography``.
 The files themselves are uploaded by hand to the URLs; the manifest only says where they are and their sha256.
+
+A new app build only (models and heads unchanged): ``--keep OLD_MANIFEST.json`` takes the models and heads from the
+manifest that is published now, so only the app part is new:
+
+    python tools/sign_manifest.py sign --private KEYFILE --keep current.json --serial N+1 --out manifest.json \
+        --app-version 3.0.0.65 --app-url https://.../StreamSafe-Setup.exe --app-file StreamSafe-Setup.exe \
+        --notes-ar "..." --notes-en "..."
 """
 
 from __future__ import annotations
@@ -37,6 +44,13 @@ def _files(folder: Path, base: str, names: list[str]) -> dict[str, dict]:
 
 def build_payload(args: argparse.Namespace) -> dict:
     payload: dict = {"format": updates.FORMAT, "product": updates.PRODUCT, "serial": args.serial}
+    if getattr(args, "keep", None):  # the published manifest: its models and heads stay as they are
+        old = json.loads(json.loads(Path(args.keep).read_text(encoding="utf-8"))["payload"])
+        if old.get("product") != updates.PRODUCT:
+            raise SystemExit("--keep: not a StreamSafe update manifest")
+        if args.serial <= int(old.get("serial", 0)):
+            raise SystemExit(f"--serial must be higher than the published one ({old.get('serial')})")
+        payload.update({k: old[k] for k in ("models", "heads") if k in old})
     if args.app_version:
         payload["app"] = {
             "version": args.app_version,
@@ -71,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     sg.add_argument("--serial", type=int, required=True)
     sg.add_argument("--out", required=True)
     for name in (
+        "keep",
         "app-version",
         "app-url",
         "app-file",

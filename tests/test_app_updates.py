@@ -281,3 +281,30 @@ def test_heads_best_prefers_higher_version_then_installed_and_refuses_placeholde
     assert heads.best(env, shipped) == shipped
     (shipped / heads.PLACEHOLDER).write_text("test")
     assert heads.best(env, shipped) is None and heads.why_not(env, shipped) == "placeholder"
+
+
+def test_sign_tool_keep_published_models(tmp_path, signer):
+    """A new app build only: --keep copies models and heads from the published manifest, the app part is new."""
+    from tools import sign_manifest
+
+    key = tmp_path / "private.pem"
+    assert sign_manifest.main(["keygen", "--private", str(key)]) == 0
+    models, hd = tmp_path / "m", make_heads(tmp_path / "h", version=3)
+    make_pack(models)
+    first, second, setup = tmp_path / "first.json", tmp_path / "second.json", tmp_path / "Setup.exe"
+    base = ["sign", "--private", str(key), "--app-version", "3.0.0.64", "--app-url", "https://x.example/64"]
+    extra = ["--models-dir", str(models), "--models-url", "https://x.example/models/", "--models-version", "v2"]
+    extra += ["--heads-dir", str(hd), "--heads-url", "https://x.example/heads/", "--heads-version", "3"]
+    assert sign_manifest.main([*base, "--serial", "18", "--out", str(first), *extra]) == 0
+    setup.write_bytes(b"installer bytes")
+    new = ["sign", "--private", str(key), "--keep", str(first), "--serial", "19", "--out", str(second)]
+    new += ["--app-version", "3.0.0.65", "--app-url", "https://x.example/65", "--app-file", str(setup)]
+    assert sign_manifest.main(new) == 0
+    import json
+
+    a = json.loads(json.loads(first.read_text(encoding="utf-8"))["payload"])
+    b = json.loads(json.loads(second.read_text(encoding="utf-8"))["payload"])
+    assert b["models"] == a["models"] and b["heads"] == a["heads"] and b["serial"] == 19
+    assert b["app"]["version"] == "3.0.0.65" and b["app"]["bytes"] == len(b"installer bytes")
+    with pytest.raises(SystemExit):  # a serial that does not go up would be ignored by every app
+        sign_manifest.main([*new[:5], "--serial", "18", "--out", str(tmp_path / "x.json")])
