@@ -1,0 +1,90 @@
+name: Windows Kick relay diagnostics
+on:
+  push:
+    branches: [fix/kick-mf-cbr-2026-12-16]
+    paths: ['.github/workflows/windows-kick-diagnostics.yml']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download and verify the release-pinned FFmpeg
+        run: python tools/get_ffmpeg.py build
+      - name: Verify product CBR and synthetic output on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          import ast
+          import os
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+          from types import ModuleType, SimpleNamespace
+
+          def isolated(path, name, scope):
+              tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+              function, = (x for x in tree.body if isinstance(x, ast.FunctionDef) and x.name == name)
+              exec(compile(ast.Module(body=[function], type_ignores=[]), path, "exec"), scope)
+              return scope[name]
+
+          os.environ.pop("ENCODER_PLAIN", None)
+          flags = isolated("streamsafe/io/sinks.py", "encoder_flags", {"os": os})
+          live = flags("h264_mf", True)
+          assert live == ["-rate_control", "cbr"], live
+          assert flags("h264_mf", False) == []
+          os.environ["ENCODER_PLAIN"] = "1"
+          assert flags("h264_mf", True) == []
+          del os.environ["ENCODER_PLAIN"]
+
+          # Load actual routing logic, with only platform bitrate and unrelated sizing stubbed.
+          for mod in ("streamsafe", "streamsafe.app"):
+              sys.modules[mod] = ModuleType(mod)
+          sys.modules["streamsafe.app"].ingest = SimpleNamespace(bitrate_for=lambda *args: 4500)
+          sys.modules["streamsafe"].app = sys.modules["streamsafe.app"]
+          route = isolated("streamsafe/app/engine.py", "run_args", {
+              "Settings": object, "Path": Path, "INPUT_SRT": "srt", "INPUT_FILE": "file",
+              "OUTPUT_RTMP": "rtmp", "OUTPUT_RECORD": "record",
+              "OUTPUT_ENV": "STREAMSAFE_OUTPUT_URL", "OUTPUT2_ENV": "STREAMSAFE_OUTPUT_URL_2",
+              "delay_for": lambda *args: 1, "live_size": lambda *args: (640, 360),
+          })
+          cfg = SimpleNamespace(input="srt", srt_port=19000, output="rtmp", fps=30,
+              platform="kick", platform2="", follow_obs=True, obs_kbps=3000)
+          args = route(cfg, Path("."))
+          def value(option):
+              return args[args.index(option) + 1]
+          assert value("--input") == "srt://127.0.0.1:19000?mode=listener"
+          assert value("--output") == "env:STREAMSAFE_OUTPUT_URL"
+          assert value("--bitrate") == "3000"
+          cfg.output = "window"
+          args = route(cfg, Path("."))
+          assert value("--output") == "window"
+          assert "--bitrate" not in args
+          print("PASS: OBS SRT input unchanged; StreamSafe owns RTMP output; window mode unchanged", flush=True)
+
+          exe = Path("build/ffmpeg/bin/ffmpeg.exe").resolve(strict=True)
+          common = [str(exe), "-hide_banner", "-nostdin"]
+          with tempfile.TemporaryDirectory() as tmp:
+              out = str(Path(tmp) / "probe.h264")
+              for pixfmt in ("nv12", "yuv420p"):
+                  subprocess.run(common + ["-loglevel", "error", "-f", "lavfi", "-i",
+                      f"testsrc2=size=640x360:rate=30,format={pixfmt}", "-an", "-frames:v", "90",
+                      "-c:v", "h264_mf", "-hw_encoding", "0", "-pix_fmt", pixfmt, *live,
+                      "-b:v", "2500k", "-maxrate", "2500k", "-bufsize", "2500k", "-y", "-f", "h264", out],
+                      check=True, timeout=45)
+                  assert Path(out).stat().st_size > 1000
+                  subprocess.run(common + ["-loglevel", "error", "-xerror", "-i", out, "-an", "-f", "null", "-"],
+                      check=True, timeout=45)
+                  print(f"PASS: release FFmpeg Windows Media Foundation CBR, {pixfmt}, encoded and decoded locally", flush=True)
+          '@ | Set-Content -Encoding utf8 test_windows_kick_relay.py
+          python test_windows_kick_relay.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
