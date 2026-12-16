@@ -39,6 +39,7 @@ class Settings:
     rtmp_url: str = ""  # the ingest address WITHOUT the stream key ("" = the platform's preset)
     platform2: str = ""  # an extra platform streamed at the same time through the protection ("" = none)
     rtmp_url2: str = ""
+    servers: dict = field(default_factory=dict)  # {platform: server typed for it}: kept when the streamer switches
     record_dir: str = ""  # where recordings go ("" = the user's Videos folder)
     remember_key: bool = False
     delay: float = 0.0  # seconds; 0 = automatic (engine.delay_for: 2 s on the fast NVIDIA mode, else 3 s)

@@ -71,6 +71,9 @@ class Controller:
         self.keys = keystore.KeyStore(paths.key_file(self.env), guard)
         kf = paths.key_file(self.env)
         self.keys2 = keystore.KeyStore(kf.with_name(kf.stem + "_2" + kf.suffix), guard)  # the extra platform's key
+        self._guard = guard
+        self._kept: dict[str, str] = {}  # {platform: its key} of this session, so switching back keeps it
+        self._tidy_servers()
         self.engine = engine.EngineProcess(self._engine_line, engine.Redactor())
         self.held = held_mod.Held()  # an engine loaded ahead, waiting for Start
         self.video = video_mod.VideoJob(self._new_log)  # a recorded video being protected (``app/video.py``)
@@ -123,6 +126,69 @@ class Controller:
             self.settings.remember_key = False
             return False
         return True
+
+    # --- switching platform: each platform keeps its own server and key ---------------------------------------
+    def _platform_keys(self, platform: str) -> keystore.KeyStore:
+        kf = paths.key_file(self.env)
+        return keystore.KeyStore(kf.with_name(f"{kf.stem}_p_{platform}{kf.suffix}"), self._guard)
+
+    def _tidy_servers(self) -> None:
+        """Settings saved by an earlier version can hold another platform's server under the picked one (a TikTok
+        server while Kick is picked: the key went to TikTok). Such a server goes back to its own platform."""
+        s = self.settings
+        s.servers = {p: v for p, v in s.servers.items() if p in ingest.PLATFORMS and isinstance(v, str) and v}
+        for attr, plat in (("rtmp_url", s.platform), ("rtmp_url2", s.platform2)):
+            url = getattr(s, attr)
+            if url and plat and not ingest.belongs_to(url, plat):
+                s.servers.setdefault(ingest.guess_platform(url), url)
+                setattr(s, attr, "")
+
+    def _keep(self, platform: str, server: str, key: str) -> None:
+        """What was typed for ``platform``, kept for when the streamer picks it again."""
+        if not platform:
+            return
+        s = self.settings
+        if server and ingest.belongs_to(server, platform):
+            s.servers[platform] = server
+        if key:
+            self._kept[platform] = key
+            with contextlib.suppress(keystore.NoSecureStoreError, OSError, ValueError):
+                if s.remember_key:
+                    self._platform_keys(platform).save(key)
+
+    def _kept_key(self, platform: str) -> str:
+        if not platform:
+            return ""
+        return self._kept.get(platform) or (self._platform_keys(platform).load() if self.settings.remember_key else "")
+
+    def forget_keys(self) -> None:
+        """With "remember the key" turned off, no key of any platform stays on this PC."""
+        self.keys.clear()
+        self.keys2.clear()
+        for platform in ingest.PLATFORMS:
+            self._platform_keys(platform).clear()
+
+    def switch_platform(self, platform: str, key: str) -> str:
+        """Pick the main platform. Its own server and key come back (the preset when none was typed); the old
+        platform's are kept for later. Returns the key to use now. Never sends a key to another platform."""
+        s = self.settings
+        if platform not in ingest.PLATFORMS or platform == s.platform:
+            return key
+        self._keep(s.platform, s.rtmp_url, key)
+        s.platform, s.rtmp_url = platform, s.servers.get(platform, "")
+        key = self._kept_key(platform)
+        self.remember(key)
+        return key
+
+    def switch_platform2(self, platform: str) -> None:
+        """Pick the extra platform ("" = none), the same way; its key goes to ``key2``."""
+        s = self.settings
+        if (platform and platform not in ingest.PLATFORMS) or platform == s.platform2:
+            return
+        self._keep(s.platform2, s.rtmp_url2, self.key2)
+        s.platform2, s.rtmp_url2 = platform, s.servers.get(platform, "") if platform else ""
+        self.key2 = self._kept_key(platform)
+        self.remember2(self.key2)
 
     # --- state of the installation ------------------------------------------------------------------------
     def models_problem(self) -> str:

@@ -41,7 +41,7 @@ const W = {
     s1_h: "نجهّز جهازك", s1_p: "نحمّل عقل الحماية مرة وحدة (تقريبًا 300MB) ونفحص الجهاز.",
     s1_ok: "جهازك جاهز", download: "حمّل الآن", nvidia: "سرّع بكرت NVIDIA", nvidia_no: "لا شكرًا",
     s2_h: "وين تبث؟", s2_p: "اختر منصتك والصق مفتاح البث. المفتاح يبقى في جهازك فقط.",
-    key: "مفتاح البث (Stream Key)", server: "رابط السيرفر", test: "اختبر الاتصال",
+    key: "مفتاح البث (Stream Key)", server: "رابط السيرفر", server_opt: "رابط السيرفر (اختياري: اتركه فاضي ونستخدم رابط المنصة)", test: "اختبر الاتصال",
     tiktok_note: "تيك توك يحتاج رابط السيرفر والمفتاح من صفحة LIVE Producer.",
     s3_h: "نربط OBS", s3_p: "نضبط OBS يرسل لنا بدل المنصة. ما نغيّر شي ثاني، ونقدر نرجعه زي ما كان.",
     obs_do: "اضبط OBS تلقائيًا", obs_ok: "OBS مضبوط", obs_missing: "ما لقينا OBS. ثبّته من obsproject.com ثم ارجع.",
@@ -101,7 +101,7 @@ const W = {
     s1_h: "Preparing your PC", s1_p: "We download the protection brain once (about 300 MB) and check your PC.",
     s1_ok: "Your PC is ready", download: "Download now", nvidia: "Speed up with NVIDIA", nvidia_no: "No thanks",
     s2_h: "Where do you stream?", s2_p: "Pick your platform and paste your stream key. It stays on this PC.",
-    key: "Stream key", server: "Server URL", test: "Test connection",
+    key: "Stream key", server: "Server URL", server_opt: "Server URL (optional: leave it empty for the platform's own)", test: "Test connection",
     tiktok_note: "TikTok needs the server URL and key from LIVE Producer.",
     s3_h: "Connect OBS", s3_p: "OBS sends to us instead of the platform. Nothing else changes, and you can undo it.",
     obs_do: "Set up OBS for me", obs_ok: "OBS is set", obs_missing: "OBS not found. Install it from obsproject.com and come back.",
@@ -410,10 +410,12 @@ function platformForm(second) {
   box.append(grid);
   if (second && !cur) return box;
   if (cur === "tiktok") box.append(el("p", { class: "note", text: w("tiktok_note") }));
-  const custom = cur === "tiktok" || cur === "custom" || cur === "other";
-  const server = el("input", { class: "field", dir: "ltr", type: "text", value: (second ? set.rtmp_url2 : set.rtmp_url) || "", placeholder: "rtmps://" });
+  // every platform shows its server box, so a server left from another platform can never hide in it; a platform
+  // with one address for everyone (Kick, YouTube...) may leave it empty
+  const preset = S.platforms.find((p) => p.id === cur)?.preset || "";
+  const server = el("input", { class: "field", dir: "ltr", type: "text", value: (second ? set.rtmp_url2 : set.rtmp_url) || "", placeholder: preset || "rtmps://" });
   const key = el("input", { class: "field", dir: "ltr", type: "password", autocomplete: "off", placeholder: (second ? set.has_key2 : set.has_key) ? "••••••••••" : "" });
-  if (custom) box.append(el("label", { class: "lab", text: w("server") }), server);
+  box.append(el("label", { class: "lab", text: w(preset ? "server_opt" : "server") }), server);
   box.append(el("label", { class: "lab", text: w("key") }), key);
   const save = () => {
     const body = second ? { platform2: cur, rtmp_url2: server.value } : { platform: cur, rtmp_url: server.value };

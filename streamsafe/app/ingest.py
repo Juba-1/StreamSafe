@@ -125,8 +125,10 @@ def resolve(server: str, key: str = "", platform: str = CUSTOM) -> Target:
     server, key = squeeze(server), squeeze(key)
     if key.lower().startswith(_SCHEMES):  # the whole address in the key box
         server, key = key, ""
-    if not server:
-        server = PRESETS.get(platform, "")
+    if not server or not belongs_to(server, platform):
+        # a server of ANOTHER platform (left from before: a TikTok server under Kick) would send this key to the
+        # wrong platform, which drops the connection (field report, 16 Dec 2026): the picked platform's own server
+        server = PRESETS.get(platform, "")  # none (TikTok, X): "bad_rtmp" asks for this platform's own server
     scheme, host, parts, query = _split(server)
     if not scheme or not host:
         return Target("", key, ("bad_rtmp",))
@@ -153,6 +155,24 @@ def resolve(server: str, key: str = "", platform: str = CUSTOM) -> Target:
 
 def valid_key(key: str) -> bool:
     return bool(key) and len(key) <= 1024 and not any(c.isspace() or c in '"<>/\\' for c in key)
+
+
+def needs_server(platform: str) -> bool:
+    """True when the streamer must paste the server (no single address for everyone: TikTok, X, other)."""
+    return not PRESETS.get(platform, "")
+
+
+def _family(platform: str) -> str:
+    return "ivs" if platform in (KICK, TWITCH) else platform  # Kick and Twitch both stream to Amazon IVS hosts
+
+
+def belongs_to(server: str, platform: str) -> bool:
+    """Can ``server`` be this platform's? False only for an address that is plainly another known platform's
+    (a TikTok server while Kick is picked); an unknown host (a relay, restream) is the streamer's own choice."""
+    if not squeeze(server) or platform in (CUSTOM, ""):
+        return True
+    guess = guess_platform(server)
+    return guess == CUSTOM or _family(guess) == _family(platform)
 
 
 def guess_platform(server: str) -> str:

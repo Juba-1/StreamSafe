@@ -241,7 +241,7 @@ class WebApp:
             "boxes": self.safe("boxes", self.live_boxes, []) if running else [],
             "pictures": [{k: i[k] for k in ("id", "game", "name", "rect", "full", "on")} for i in c.pictures.items],
             "allow": [[*a[:4], round(a[4] - time.time())] for a in c.live_allow()],
-            "platforms": [{"id": p, "name": self.tr("plat_" + p)} for p in ingest.PLATFORMS],
+            "platforms": [{"id": p, "name": self.tr("plat_" + p), "preset": ingest.PRESETS.get(p, "")} for p in ingest.PLATFORMS],
             "panic_keys": hotkey.CHOICES,
             "obs_server": c.obs_server(),
             "update": {"app": app_new, "data": data_new, "version": u.app_version if u else "", "one_click": bool(u and u.app_sha256)}
@@ -368,7 +368,7 @@ class WebApp:
 
     def do_platform(self, a: dict) -> None:
         s = self.ctrl.settings
-        s.platform = str(a.get("platform", s.platform))
+        self.key = self.ctrl.switch_platform(str(a.get("platform", s.platform)), self.key)
         if "rtmp_url" in a:
             s.rtmp_url = str(a["rtmp_url"]).strip()
         if "key" in a:
@@ -380,7 +380,7 @@ class WebApp:
 
     def do_platform2(self, a: dict) -> None:
         s = self.ctrl.settings
-        s.platform2 = str(a.get("platform2", ""))
+        self.ctrl.switch_platform2(str(a.get("platform2", "")))
         s.rtmp_url2 = str(a.get("rtmp_url2", s.rtmp_url2)).strip()
         if "key2" in a:
             self.ctrl.key2 = str(a["key2"]).strip()
@@ -533,6 +533,13 @@ class WebApp:
         name = str(a.get("name"))
         if name in ("follow_obs", "remember_key", "translate_ar"):
             setattr(self.ctrl.settings, name, bool(a.get("on")))
+            if name == "remember_key":
+                if not self.ctrl.settings.remember_key:
+                    self.ctrl.forget_keys()
+                elif not self.ctrl.remember(self.key):
+                    self.say(self.tr("key_no_store"), "bad")
+                else:
+                    self.ctrl.remember2(self.ctrl.key2)
             self.ctrl.save_settings()
 
     def do_obs_setup(self, a: dict) -> None:
