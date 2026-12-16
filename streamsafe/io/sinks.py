@@ -119,6 +119,8 @@ def encoder_flags(encoder: str, live: bool) -> list[str]:
         return ["-quality", "balanced" if live else "quality", "-rc", "cbr" if live else "vbr_peak", "-profile:v", "high"]
     if encoder == "h264_qsv":
         return ["-preset", "faster" if live else "slow", "-profile:v", "high"]
+    if encoder == "h264_mf" and live:
+        return ["-rate_control", "cbr"]
     if encoder == "libx264":
         return ["-preset", "veryfast", "-tune", "zerolatency"] if live else ["-preset", "fast", "-profile:v", "high"]
     return []
